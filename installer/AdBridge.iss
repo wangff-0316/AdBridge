@@ -1,8 +1,11 @@
 #define AppName "AdBridge"
+#ifndef AppVersion
+#define AppVersion "1.1.0"
+#endif
 [Setup]
 AppId=AdBridge.Local.Export
 AppName={#AppName}
-AppVersion=1.0.0
+AppVersion={#AppVersion}
 DefaultDirName={autopf}\AdBridge
 DefaultGroupName=AdBridge
 OutputDir=..\dist\installer
@@ -13,6 +16,8 @@ SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
+CloseApplications=yes
+RestartApplications=no
 UninstallDisplayIcon={app}\AdBridge.exe
 [Files]
 Source: "..\dist\AdBridge\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

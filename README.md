@@ -27,7 +27,13 @@ py -3.11 -m venv .venv
 .venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --windowed --name AdBridge --icon icon.ico --add-data "icon.png;." app.py
 ```
 
-GitHub Actions 的 `Windows build` 将在 Windows 上执行测试、生成 EXE，并使用 Inno Setup 生成安装包。打开 Actions 对应成功的构建，下载 Artifacts 中的 AdBridge-Setup-x64（安装版）或 AdBridge-Portable-x64（便携版）。安装包需要管理员权限才能注册 Power BI 外部工具；没有权限可使用未安装的 `dist/AdBridge/AdBridge.exe`（需保留整个目录）。安装包未签名，企业电脑可能限制运行，需按公司政策使用。
+## 下载与更新
+
+从 [Releases](https://github.com/wangff-0316/AdBridge/releases/latest) 下载正式安装版 EXE 或便携 ZIP。旧版本需手动覆盖安装一次；之后在更新中心检查正式版本、下载、校验 SHA-256、确认覆盖安装。设置与历史记录仍保留在原本地目录。便携版请手动替换整个目录。安装程序未签名，需遵循公司政策。
+
+## 发布流程
+
+在 `version.py` 提升版本号、更新 `RELEASE_NOTES.md` 后提交 main。Windows CI 先执行单元测试与界面启动检查，再生成安装包、便携包、SHA-256 文件。只有构建通过才自动创建对应 GitHub Release；已发布版本不覆盖。更新中心仅访问公开 GitHub，不传输业务数据。校验和可验证文件完整性，不替代代码签名。
 
 ## 设计与数据安全
 
@@ -41,6 +47,6 @@ GitHub Actions 的 `Windows build` 将在 Windows 上执行测试、生成 EXE�
 
 ## 验收边界
 
-核心在真实导出文件上通过全量、店铺、类目测试；Windows Power BI 实时连接、DSCMD 版本兼容、安装权限和安装包构建仍须在 Windows 上验证。源代码不包含任何真实业务数据。
+既有核心已完成全量实机导出验收；新版界面、覆盖安装、更新下载及 Power BI 实际连接仍需在 Windows 上验证。源代码不包含任何真实业务数据。
 
 官方文档：[Power BI 外部工具](https://learn.microsoft.com/zh-cn/power-bi/transform-model/desktop-external-tools-register) · [DSCMD Export CSV](https://daxstudio.org/docs/features/command-line/commands/export-csv-command/)

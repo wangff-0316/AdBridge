@@ -1,36 +1,82 @@
-name: Windows build
+name: Windows build and release
 on:
   workflow_dispatch:
   push:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: adbridge-main
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - id: version
+        shell: pwsh
+        run: |
+          $v = python -c "from version import VERSION; print(VERSION)"
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version" }
+          "version=$v" >> $env:GITHUB_OUTPUT
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
-      - run: python -c "from PIL import Image; Image.open('icon.png').save('icon.ico', sizes=[(16,16),(32,32),(48,48),(128,128),(256,256)])"
+      - name: Smoke test desktop window
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\adbridge-smoke"
+          python -c "from PySide6.QtWidgets import QApplication; from app import Window; a=QApplication([]); w=Window(); w.show(); a.processEvents(); w.apply_theme(2); a.processEvents(); w.apply_theme(1); a.processEvents(); w.close()"
+      - run: python -c "from PIL import Image; Image.open('icon.png').convert('RGBA').save('icon.ico', sizes=[(16,16),(32,32),(48,48),(128,128),(256,256)])"
       - run: python -m PyInstaller --noconfirm --clean --windowed --name AdBridge --icon icon.ico --add-data "icon.png;." app.py
       - name: Build installer
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc installer/AdBridge.iss
+          $v = python -c "from version import VERSION; print(VERSION)"
+          & $iscc "/DAppVersion=$v" installer/AdBridge.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Prepare release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist/installer/AdBridge-Setup-x64.exe release/
+          $hash = (Get-FileHash release/AdBridge-Setup-x64.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  AdBridge-Setup-x64.exe" | Set-Content release/AdBridge-Setup-x64.exe.sha256 -Encoding ascii
+          Compress-Archive -Path dist/AdBridge -DestinationPath release/AdBridge-Portable-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: AdBridge-Setup-x64
-          path: dist/installer/AdBridge-Setup-x64.exe
+          name: AdBridge-release-files
+          path: release/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: AdBridge-Portable-x64
-          path: dist/AdBridge/
-          if-no-files-found: error
+          name: AdBridge-release-files
+          path: release
+      - name: Publish version without replacing existing release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag already exists; not replacing assets"
+            exit 0
+          fi
+          gh release create "$tag" release/AdBridge-Setup-x64.exe release/AdBridge-Setup-x64.exe.sha256 release/AdBridge-Portable-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "AdBridge $VERSION" --notes-file RELEASE_NOTES.md
